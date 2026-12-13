@@ -1,0 +1,59 @@
+networks:
+  br-public:
+    external: true
+
+volumes:
+  data:
+
+services:
+  opengist:
+    image: ghcr.io/thomiceli/opengist:1.16.0
+    container_name: opengist
+    restart: unless-stopped
+    networks:
+      - br-public
+    ports:
+      - 127.0.0.1:6157:6157
+    volumes:
+      - data:/opengist
+    environment:
+      - TZ=Asia/Kolkata
+      - OG_EXTERNAL_URL=https://${OPENGIST_DOMAIN}
+      - OG_SECRET_KEY=${OPENGIST_SECRET_KEY}
+      - OG_HTTP_HOST=0.0.0.0
+      - OG_HTTP_PORT=6157
+      - OG_HTTP_GIT_ENABLED=true
+      - OG_LOG_LEVEL=info
+      - OG_SQLITE_JOURNAL_MODE=WAL
+      - OG_DISABLE_COMMENTS=false
+    labels:
+      - docker-volume-backup.stop-during-backup=true
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  backup:
+    image: offen/docker-volume-backup:latest
+    restart: unless-stopped
+    networks:
+      - br-public
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - data:/backup:ro
+      - ${LOCAL_BACKUP_DESTINATION}:/archive
+    environment:
+      - TZ=Asia/Kolkata
+      - BACKUP_CRON_EXPRESSION=30 23 * * 4
+      - BACKUP_RETENTION_DAYS=365
+      - BACKUP_FILENAME=opengist-%Y-%m-%dT%H-%M-%S.tar.gz
+      - AWS_S3_BUCKET_NAME=${AWS_S3_BUCKET_NAME}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_ENDPOINT=${AWS_ENDPOINT}
+    depends_on:
+      - opengist
+    deploy:
+      resources:
+        limits:
+          memory: 32M
