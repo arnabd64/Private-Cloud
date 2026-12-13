@@ -18,7 +18,7 @@ services:
       - data:/opengist
     environment:
       - TZ=Asia/Kolkata
-      - OG_EXTERNAL_URL=https://${OPENGIST_DOMAIN}
+      - OG_EXTERNAL_URL=${OPENGIST_DOMAIN}
       - OG_SECRET_KEY=${OPENGIST_SECRET_KEY}
       - OG_HTTP_HOST=0.0.0.0
       - OG_HTTP_PORT=6157
