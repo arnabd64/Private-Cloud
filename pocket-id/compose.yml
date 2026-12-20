@@ -1,3 +1,7 @@
+networks:
+  br-public:
+    external: true
+
 volumes:
   data:
 
@@ -16,9 +20,11 @@ services:
     image: ghcr.io/pocket-id/pocket-id:v2
     container_name: pocket-id
     restart: unless-stopped
+    networks:
+      - br-public
     volumes:
       - data:/app/data
-      - /run/pocket-id:/run/pocket-id
+      - /srv/sockets/pocket-id:/run/pocket-id
     secrets:
       - pocket_id_encryption
     environment:
@@ -47,7 +53,8 @@ services:
   backup:
     image: offen/docker-volume-backup:latest
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - br-public
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - data:/backup:ro
