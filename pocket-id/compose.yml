@@ -1,29 +1,36 @@
-networks:
-  br-public:
-    external: true
-
 volumes:
   data:
+
+secrets:
+  pocket_id_encryption:
+    file: ${HOME}/.config/secrets/pocket-id/ENCRYPTION
+  r2_access_key_id:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ACCESS_KEY_ID
+  r2_access_secret_key:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ACCESS_SECRET_KEY
+  r2_endpoint:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ENDPOINT 
 
 services:
   pocket-id:
     image: ghcr.io/pocket-id/pocket-id:v2
     container_name: pocket-id
     restart: unless-stopped
-    networks:
-      - br-public
-    ports:
-      - 127.0.0.1:1411:1411
     volumes:
       - data:/app/data
+      - /run/pocket-id:/run/pocket-id
+    secrets:
+      - pocket_id_encryption
     environment:
       - TZ=Asia/Kolkata
       - PGID=1000
       - PUID=1000
       - TRUST_PROXY=true
       - LOG_LEVEL=warn
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - ENCRYPTION_KEY_FILE=/run/secrets/pocket_id_encryption
       - APP_URL=${APP_URL}
+      - UNIX_SOCKET=/run/pocket-id/pocket-id.sock
+      - UNIX_SOCKET_MODE=0660
     healthcheck:
       test: ["CMD", "/app/pocket-id", "healthcheck"]
       interval: 5m
@@ -40,8 +47,7 @@ services:
   backup:
     image: offen/docker-volume-backup:latest
     restart: unless-stopped
-    networks:
-      - br-public
+    network_mode: host
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - data:/backup:ro
@@ -51,10 +57,10 @@ services:
       - BACKUP_CRON_EXPRESSION=30 23 * * 1
       - BACKUP_RETENTION_DAYS=365
       - BACKUP_FILENAME=pocket-id-%Y-%m-%dT%H-%M-%S.tar.gz
-      - AWS_S3_BUCKET_NAME=${AWS_S3_BUCKET_NAME}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_ENDPOINT=${AWS_ENDPOINT}
+      - AWS_S3_BUCKET_NAME=pocket-id
+      - AWS_ACCESS_KEY_ID_FILE=/run/secrets/r2_access_key_id
+      - AWS_SECRET_ACCESS_KEY_FILE=/run/secrets/r2_access_secret_key
+      - AWS_ENDPOINT_FILE=/run/secrets/r2_endpoint
     depends_on:
       pocket-id:
         condition: service_healthy
