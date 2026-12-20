@@ -1,0 +1,108 @@
+networks:
+  br-public:
+    external: true
+
+volumes:
+  data:
+  config:
+
+secrets:
+  r2_access_key_id:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ACCESS_KEY_ID
+  r2_access_secret_key:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ACCESS_SECRET_KEY
+  r2_endpoint:
+    file: ${HOME}/.config/secrets/cloudflare-r2/R2_ENDPOINT
+
+services:
+  gitea:
+    image: docker.gitea.com/gitea:28.5.0-rootless
+    container_name: gitea
+    restart: unless-stopped
+    networks:
+      - br-public
+    volumes:
+      - data:/var/lib/gitea
+      - config:/etc/gitea
+
+      # Use: sudo install -d -o 1000 -g 1000 -m 755 /srv/sockets/gitea
+      - /srv/sockets/gitea:/run/gitea
+    environment:
+      # Server: Unix socket, HTTPS only transactions, no SSH
+      - GITEA__server__PROTOCOL=http+unix
+      - GITEA__server__HTTP_ADDR=/run/gitea/gitea.sock
+      - GITEA__server__UNIX_SOCKET_PERMISSION=0660
+      - GITEA__server__DOMAIN=git.arnab-homelab.cc
+      - GITEA__server__ROOT_URL=https://git.arnab-homelab.cc
+      - GITEA__server__DISABLE_SSH=true
+      - GITEA__server__START_SSH_SERVER=false
+
+      # Database: SQLite
+      - GITEA__database__DB_TYPE=sqlite3
+      - GITEA__database__PATH=/var/lib/gitea/data/gitea.db
+      - GITEA__database__SQLITE_JOURNAL_MODE=WAL
+
+      # Skip install wizard
+      - GITEA__security__INSTALL_LOCK=true
+
+      # OAuth2
+      - GITEA__service__DISABLE_REGISTRATION=true
+      - GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION=true
+      - GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION=true
+      - GITEA__oauth2_client__USERNAME=preferred_username
+      - GITEA__oauth2_client__OPENID_CONnECT_SCOPES=openid email profile
+      
+      # Others
+      - TZ=Asia/Kolkata
+      - PUID=1000
+      - PGID=1000
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - --unix-socket
+        - /run/gitea/gitea.sock
+        - http://localhost/api/healthz
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    labels:
+      - docker-volume-backup.stop-during-backup=true
+
+  backup:
+    image: offen/docker-volume-backup:latest
+    restart: unless-stopped
+    network_mode: host
+    secrets:
+      - r2_access_key_id
+      - r2_access_secret_key
+      - r2_endpoint
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - data:/backup/data:ro
+      - config:/backup/config:ro
+      - /mnt/dietpi_userdata/docker-backups:/archive
+    environment:
+      - TZ=Asia/Kolkata
+      - BACKUP_CRON_EXPRESSION=30 23 * * 2
+      - BACKUP_RETENTION_DAYS=365
+      - BACKUP_FILENAME=gitea-%Y-%m-%dT%H-%M-%S.tar.gz
+      - AWS_S3_BUCKET_NAME=gitea
+      - AWS_ACCESS_KEY_ID_FILE=/run/secrets/r2_access_key_id
+      - AWS_SECRET_ACCESS_KEY_FILE=/run/secrets/r2_access_secret_key
+      - AWS_ENDPOINT_FILE=/run/secrets/r2_endpoint
+    depends_on:
+      gitea:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 32M
+
